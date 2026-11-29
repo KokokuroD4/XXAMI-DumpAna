@@ -13,7 +13,7 @@ from xxami_logging import configure_crash_logging, log_message
 from PySide6.QtWidgets import (QStyle, QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QTabWidget, QSplitter, QListWidget, QListWidgetItem, QLabel,
     QFileDialog, QMessageBox, QFrame, QScrollArea, QPlainTextEdit, QToolBar, QStatusBar,
-    QAbstractItemView, QGridLayout, QDialog, QSlider, QComboBox, QMenu, QTextEdit, QInputDialog, QProgressBar, QStackedWidget, QGroupBox)
+    QAbstractItemView, QGridLayout, QDialog, QSlider, QComboBox, QMenu, QTextEdit, QInputDialog, QProgressBar, QStackedWidget, QGroupBox, QCheckBox)
 
 BG="#202124"; PANEL="#292b2f"; PANEL2="#202226"; TEXT="#e8eaed"; MUTED="#aeb4bd"
 GREEN="#00e878"; SELECT="#173d30"; MOD="#59452b"
@@ -335,6 +335,11 @@ class ShaderHighlighter(QSyntaxHighlighter):
                 (re.compile(r"-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b"),fmt("#b5cea8")),
                 (re.compile(r"[{}\[\],:]"),fmt("#d4d4d4"))]
         elif self.language=="ini":
+            self.ini_control_format = fmt("#c586c0", True)
+            self.ini_control_pattern = re.compile(
+                r"^\s*(?:if\b.*|else\s+if\b.*|else\b.*|endif\b.*)$",
+                re.IGNORECASE
+            )
             self.rules=[
                 (re.compile(r"^\s*\[[^]]+\]"),fmt("#dcdcaa",True)),
                 (re.compile(r"^\s*[^=:#;\s][^=:#]*?(?=\s*=)"),fmt("#9cdcfe")),
@@ -354,6 +359,8 @@ class ShaderHighlighter(QSyntaxHighlighter):
                   "text":((r"//.*$","#6a9955"),(r"#.*$","#6a9955"))}
         for pattern,color in comments.get(self.language,()):
             for m in re.finditer(pattern,text):self.setFormat(m.start(),m.end()-m.start(),QColor(color))
+        if self.language == "ini" and self.ini_control_pattern.match(text):
+            self.setFormat(0, len(text), self.ini_control_format)
 
 
 def rewrite_archive_paths(archive_path, remove_prefixes=(), rename_prefixes=None):
@@ -1150,7 +1157,13 @@ class ExplorerWindow(QMainWindow):
         return "other"
 
     def _configured_program(self, category, operation):
-        return str(self.config.value(f"tools/{category}/{operation}", "") or "").strip()
+        value = self.config.value(f"tools/{category}/{operation}", "") or ""
+        if operation == "open_with" and not value:
+            value = self.config.value(f"tools/{category}/manage", "") or ""
+        return str(value).strip()
+
+    def _generic_conversion_enabled(self, category):
+        return bool(self.config.value(f"tools/{category}/generic_conversion", False, type=bool))
 
     def open_settings(self):
         dialog = QDialog(self)
@@ -1189,8 +1202,10 @@ class ExplorerWindow(QMainWindow):
             group = QGroupBox(self.tr(title, title))
             group_layout = QGridLayout(group)
             controls[key] = {}
-            for col, operation in enumerate(("manage", "edit")):
-                label = QLabel(self.tr("manage", "Gestión") if operation == "manage" else self.tr("editing", "Edición"))
+            for col, operation in enumerate(("open_with", "edit")):
+                label_key = "open_with" if operation == "open_with" else "editing"
+                fallback_label = "Abrir con" if operation == "open_with" else "Edición"
+                label = QLabel(self.tr(label_key, fallback_label))
                 combo = QComboBox()
                 combo.addItem(self.tr("use_internal", "Utilizar herramientas del explorador"), "")
                 combo.addItem(self.tr("browse", "Examinar..."), "__browse__")
@@ -1205,6 +1220,10 @@ class ExplorerWindow(QMainWindow):
                 group_layout.addWidget(label, 0, col * 2)
                 group_layout.addWidget(combo, 0, col * 2 + 1)
                 controls[key][operation] = combo
+            generic = QCheckBox(self.tr("generic_conversion", "Utilizar conversión genérica"))
+            generic.setChecked(self._generic_conversion_enabled(key))
+            group_layout.addWidget(generic, 1, 0, 1, 2)
+            controls[key]["generic_conversion"] = generic
             rows_layout.addWidget(group)
         rows_layout.addStretch(1)
         scroll.setWidget(rows_host)
@@ -1238,9 +1257,14 @@ class ExplorerWindow(QMainWindow):
         def apply():
             self.config.setValue("general/language", language.currentData() or "es")
             for category, operations in controls.items():
-                for operation, combo in operations.items():
-                    value = combo.currentData() or ""
+                for operation, control in operations.items():
+                    if operation == "generic_conversion":
+                        self.config.setValue(f"tools/{category}/generic_conversion", control.isChecked())
+                        continue
+                    value = control.currentData() or ""
                     self.config.setValue(f"tools/{category}/{operation}", value)
+                    if operation == "open_with":
+                        self.config.remove(f"tools/{category}/manage")
             self.config.sync()
             self.statusBar().showMessage(self.tr("settings_saved", "Configuración guardada"), 3000)
 
@@ -1296,7 +1320,7 @@ class ExplorerWindow(QMainWindow):
             return
         for name, isdir in selected:
             if not isdir:
-                self.open_external(tab, name, "manage")
+                self.open_external(tab, name, "open_with")
 
     def edit_selected(self, tab, name):
         self.open_external(tab, name, "edit")
@@ -1304,22 +1328,24 @@ class ExplorerWindow(QMainWindow):
     def open_external(self, tab, name, operation):
         category = self._file_category(name)
         program = self._configured_program(category, operation)
+        generic_conversion = operation == "open_with" and self._generic_conversion_enabled(category)
         if not program:
             if operation == "edit":
                 item = next((it for it in tab.items if it.data(Qt.UserRole) == (name, False)), None)
                 if item:
                     tab.open_item(item)
-            else:
-                if tab.archive:
-                    self._launch_external_for_archive(tab, name, None, program)
-                else:
-                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(tab.path / name)))
-            return
+                return
+            if not tab.archive and not generic_conversion:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(tab.path / name)))
+                return
         self._launch_external_for_archive(tab, name, program, operation)
 
     def _launch_external_for_archive(self, tab, name, program, operation):
         suffix = Path(name).suffix.lower()
-        is_texture = suffix == ".ktx2"
+        category = self._file_category(name)
+        generic_conversion = operation == "open_with" and self._generic_conversion_enabled(category)
+        is_texture = suffix == ".ktx2" and (operation == "edit" or generic_conversion)
+        is_shader = category == "shader" and generic_conversion
         temp_root = Path(tempfile.mkdtemp(prefix="xxami_external_"))
         archive_entry = (tab.inside.strip("/") + "/" + name).strip("/")
         try:
@@ -1329,7 +1355,7 @@ class ExplorerWindow(QMainWindow):
                 source.write_bytes(payload)
             else:
                 source = tab.path / name
-                payload = source.read_bytes() if is_texture else None
+                payload = source.read_bytes() if (is_texture or is_shader) else None
             target = source
             original_ktx = None
             if is_texture:
@@ -1342,6 +1368,27 @@ class ExplorerWindow(QMainWindow):
                 png = self.decode_texture(decode_source, rapido=False)
                 target = temp_root / (Path(name).stem + ".png")
                 target.write_bytes(Path(png).read_bytes())
+            elif is_shader:
+                if payload is None:
+                    payload = source.read_bytes()
+                target = temp_root / (Path(name).stem + ".txt")
+                if suffix == ".spv" and payload[:4] == b"\x03\x02\x23\x07":
+                    tool_candidates = [
+                        Path(__file__).resolve().parent / "spirv-dis.exe",
+                        Path(sys.executable).resolve().parent / "spirv-dis.exe",
+                        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "spirv-dis.exe",
+                    ]
+                    spirv_dis = next((candidate for candidate in tool_candidates if candidate.is_file()), None)
+                    if spirv_dis is None:
+                        raise FileNotFoundError("No se encontró spirv-dis.exe para convertir el shader SPIR-V binario a texto.")
+                    source_spv = temp_root / Path(name).name
+                    source_spv.write_bytes(payload)
+                    subprocess.run(
+                        [str(spirv_dis), str(source_spv), "-o", str(target)],
+                        check=True, capture_output=True, text=True
+                    )
+                else:
+                    target.write_bytes(payload)
             if not program:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
                 QTimer.singleShot(600000, lambda p=temp_root: __import__("shutil").rmtree(p, ignore_errors=True))
@@ -1378,7 +1425,7 @@ class ExplorerWindow(QMainWindow):
     def _external_edit_finished(self, state, exit_code):
         import shutil
         try:
-            if state.get("operation") == "manage":
+            if state.get("operation") == "open_with":
                 return
             if exit_code != 0:
                 QMessageBox.warning(self, self.tr("external_edit", "Edición externa"), self.tr("external_exit", "El editor terminó con código {code}; no se sustituyó el archivo original.").format(code=exit_code))
