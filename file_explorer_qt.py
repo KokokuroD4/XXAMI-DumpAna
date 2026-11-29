@@ -1220,10 +1220,11 @@ class ExplorerWindow(QMainWindow):
                 group_layout.addWidget(label, 0, col * 2)
                 group_layout.addWidget(combo, 0, col * 2 + 1)
                 controls[key][operation] = combo
-            generic = QCheckBox(self.tr("generic_conversion", "Utilizar conversión genérica"))
-            generic.setChecked(self._generic_conversion_enabled(key))
-            group_layout.addWidget(generic, 1, 0, 1, 2)
-            controls[key]["generic_conversion"] = generic
+            if key in ("shader", "texture"):
+                generic = QCheckBox(self.tr("generic_conversion", "Utilizar conversión genérica"))
+                generic.setChecked(self._generic_conversion_enabled(key))
+                group_layout.addWidget(generic, 1, 0, 1, 2)
+                controls[key]["generic_conversion"] = generic
             rows_layout.addWidget(group)
         rows_layout.addStretch(1)
         scroll.setWidget(rows_host)
@@ -1344,7 +1345,8 @@ class ExplorerWindow(QMainWindow):
         suffix = Path(name).suffix.lower()
         category = self._file_category(name)
         generic_conversion = operation == "open_with" and self._generic_conversion_enabled(category)
-        is_texture = suffix == ".ktx2" and (operation == "edit" or generic_conversion)
+        is_texture = suffix == ".ktx2" and operation == "edit"
+        convert_texture = category == "texture" and generic_conversion
         is_shader = category == "shader" and generic_conversion
         temp_root = Path(tempfile.mkdtemp(prefix="xxami_external_"))
         archive_entry = (tab.inside.strip("/") + "/" + name).strip("/")
@@ -1355,19 +1357,25 @@ class ExplorerWindow(QMainWindow):
                 source.write_bytes(payload)
             else:
                 source = tab.path / name
-                payload = source.read_bytes() if (is_texture or is_shader) else None
+                payload = source.read_bytes() if (is_texture or convert_texture or is_shader) else None
             target = source
             original_ktx = None
-            if is_texture:
-                if not tab.archive:
+            if is_texture or convert_texture:
+                if payload is None:
                     payload = source.read_bytes()
-                original_ktx = temp_root / "original.ktx2"
-                original_ktx.write_bytes(payload)
-                decode_source = temp_root / "source.ktx2"
-                decode_source.write_bytes(payload)
-                png = self.decode_texture(decode_source, rapido=False)
                 target = temp_root / (Path(name).stem + ".png")
-                target.write_bytes(Path(png).read_bytes())
+                if suffix in (".ktx", ".ktx2"):
+                    decode_source = temp_root / ("source" + suffix)
+                    decode_source.write_bytes(payload)
+                    png = self.decode_texture(decode_source, rapido=False)
+                    target.write_bytes(Path(png).read_bytes())
+                else:
+                    from PIL import Image
+                    with Image.open(source) as image:
+                        image.convert("RGBA").save(target, format="PNG")
+                if is_texture:
+                    original_ktx = temp_root / "original.ktx2"
+                    original_ktx.write_bytes(payload)
             elif is_shader:
                 if payload is None:
                     payload = source.read_bytes()
