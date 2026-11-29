@@ -700,6 +700,70 @@ class ImageViewer(QMainWindow):
         if self.pix.isNull():return
         self.scale=max(.05,min(16,self.scale*f)); self._show_scaled()
 
+class ExplorerFileList(QListWidget):
+    """Lista con navegación de teclado y botones laterales del ratón."""
+    def __init__(self, tab):
+        super().__init__()
+        self.tab = tab
+
+    def keyPressEvent(self, event):
+        window = self.window()
+        modifiers = event.modifiers()
+        key = event.key()
+        selected = self.tab.selected_entries()
+
+        if modifiers == Qt.ControlModifier and key == Qt.Key_A:
+            self.selectAll()
+        elif modifiers == Qt.ControlModifier and key in (Qt.Key_C, Qt.Key_X):
+            if selected:
+                window.copy_selected(self.tab, selected, key == Qt.Key_X)
+        elif modifiers == Qt.ControlModifier and key == Qt.Key_V:
+            window.paste_selected(self.tab)
+        elif modifiers == Qt.ControlModifier and key == Qt.Key_L:
+            window.path.setFocus()
+            window.path.selectAll()
+        elif modifiers == Qt.ControlModifier and key == Qt.Key_F:
+            window.search.setFocus()
+            window.search.selectAll()
+        elif modifiers == Qt.ControlModifier and key == Qt.Key_T:
+            window.choose_folder()
+        elif modifiers == Qt.ControlModifier and key == Qt.Key_W:
+            window.close_tab(window.tabs.currentIndex())
+        elif modifiers == Qt.AltModifier and key == Qt.Key_Left:
+            window.back()
+        elif modifiers == Qt.AltModifier and key == Qt.Key_Right:
+            window.forward()
+        elif modifiers == Qt.AltModifier and key == Qt.Key_Up:
+            window.up()
+        elif key == Qt.Key_Backspace and modifiers == Qt.NoModifier:
+            window.up()
+        elif key == Qt.Key_F5 and modifiers == Qt.NoModifier:
+            window.refresh()
+        elif key == Qt.Key_F2 and modifiers == Qt.NoModifier:
+            if len(selected) == 1:
+                window.rename_selected(self.tab, selected[0][0])
+        elif key == Qt.Key_Delete and modifiers == Qt.NoModifier:
+            if selected:
+                window.delete_selected(self.tab, selected)
+        elif key in (Qt.Key_Return, Qt.Key_Enter) and modifiers in (Qt.NoModifier, Qt.KeypadModifier):
+            item = self.currentItem()
+            if item is not None:
+                self.tab.open_item(item)
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.XButton1:
+            self.window().back()
+            event.accept()
+            return
+        if event.button() == Qt.XButton2:
+            self.window().forward()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class ExplorerTab(QWidget):
     def _ktx_summary(self,info):
         tr=self.window().tr
@@ -738,7 +802,7 @@ class ExplorerTab(QWidget):
         archive_bar.addWidget(self.add_archive_files)
         outer.addLayout(archive_bar)
         split=QSplitter(); outer.addWidget(split)
-        self.grid=QListWidget(); self.grid.setViewMode(QListWidget.IconMode); self.grid.setResizeMode(QListWidget.Adjust); self.grid.setMovement(QListWidget.Static)
+        self.grid=ExplorerFileList(self); self.grid.setViewMode(QListWidget.IconMode); self.grid.setResizeMode(QListWidget.Adjust); self.grid.setMovement(QListWidget.Static)
         self.grid.setIconSize(QSize(88,88)); self.grid.setGridSize(QSize(150,142)); self.grid.setSpacing(7)
         self.grid.setSelectionMode(QAbstractItemView.ExtendedSelection); self.grid.setDragEnabled(False)
         self.grid.itemSelectionChanged.connect(self.selection_changed)
@@ -1005,7 +1069,7 @@ class ExplorerTab(QWidget):
         except Exception as e:
             self.preview.setPixmap(QPixmap()); self.preview.setText(self.window().tr("decode_failed", "No se pudo decodificar"))
             self.info.setText(self.window().tr("read_error", "No se pudo leer:\n{error}").format(error=e))
-    def open_item(self,item):
+    def open_item(self,item,use_open_with=True):
         name,isdir=item.data(Qt.UserRole)
         if isdir:
             target=(self.inside.strip("/")+"/"+name).strip("/") if self.archive else str(self.path/name)
@@ -1020,11 +1084,12 @@ class ExplorerTab(QWidget):
         if ext==".buf" and not self.archive and is_model_buffer_name(name):
             self.window().open_model_viewer(self.path/name)
             return
-        category = self.window()._file_category(name)
-        external_program = self.window()._configured_program(category, "open_with")
-        if external_program:
-            self.window().open_external(self, name, "open_with")
-            return
+        if use_open_with:
+            category = self.window()._file_category(name)
+            external_program = self.window()._configured_program(category, "open_with")
+            if external_program:
+                self.window().open_external(self, name, "open_with")
+                return
         try:
             data=self.get_bytes(name)
             if ext==".ktx2":
@@ -1344,7 +1409,7 @@ class ExplorerWindow(QMainWindow):
             if operation == "edit":
                 item = next((it for it in tab.items if it.data(Qt.UserRole) == (name, False)), None)
                 if item:
-                    tab.open_item(item)
+                    tab.open_item(item, use_open_with=False)
                 return
             if not tab.archive and not generic_conversion:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(tab.path / name)))
