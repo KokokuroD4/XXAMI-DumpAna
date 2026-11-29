@@ -19,7 +19,7 @@
         "use_internal": "Utilizar herramientas del explorador",
         "browse": "Examinar...",
         "file_tools": "Herramientas por tipo de archivo",
-        "manage": "Gestión",
+        "manage": "Abrir con",
         "editing": "Edición",
         "settings_saved": "Configuración guardada",
         "explorer_about": "AMI: Resource Explorer\nSuite de modificación de recursos Vulkan.\n\nConfiguración de herramientas externas e idioma.",
@@ -215,6 +215,8 @@
         "new_folder": "Carpeta",
         "new_folder_name": "Nombre de la nueva carpeta:",
         "new_folder_default": "Nueva carpeta",
-        "folder_exists": "Ya existe una carpeta o un elemento con ese nombre."
+        "folder_exists": "Ya existe una carpeta o un elemento con ese nombre.",
+        "open_with": "Abrir con",
+        "generic_conversion": "Utilizar conversión genérica"
     }
 }
