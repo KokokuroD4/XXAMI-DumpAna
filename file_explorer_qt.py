@@ -1020,6 +1020,11 @@ class ExplorerTab(QWidget):
         if ext==".buf" and not self.archive and is_model_buffer_name(name):
             self.window().open_model_viewer(self.path/name)
             return
+        category = self.window()._file_category(name)
+        external_program = self.window()._configured_program(category, "open_with")
+        if external_program:
+            self.window().open_external(self, name, "open_with")
+            return
         try:
             data=self.get_bytes(name)
             if ext==".ktx2":
@@ -1223,6 +1228,11 @@ class ExplorerWindow(QMainWindow):
             if key in ("shader", "texture"):
                 generic = QCheckBox(self.tr("generic_conversion", "Utilizar conversión genérica"))
                 generic.setChecked(self._generic_conversion_enabled(key))
+                generic.setVisible(bool(controls[key]["open_with"].currentData()))
+                controls[key]["open_with"].currentIndexChanged.connect(
+                    lambda _idx, combo=controls[key]["open_with"], check=generic:
+                        check.setVisible(bool(combo.currentData()))
+                )
                 group_layout.addWidget(generic, 1, 0, 1, 2)
                 controls[key]["generic_conversion"] = generic
             rows_layout.addWidget(group)
@@ -1346,8 +1356,8 @@ class ExplorerWindow(QMainWindow):
         category = self._file_category(name)
         generic_conversion = operation == "open_with" and self._generic_conversion_enabled(category)
         is_texture = suffix == ".ktx2" and operation == "edit"
-        convert_texture = category == "texture" and generic_conversion
-        is_shader = category == "shader" and generic_conversion
+        convert_texture = suffix == ".ktx2" and generic_conversion
+        is_shader = suffix == ".spv" and generic_conversion
         temp_root = Path(tempfile.mkdtemp(prefix="xxami_external_"))
         archive_entry = (tab.inside.strip("/") + "/" + name).strip("/")
         try:
@@ -1380,7 +1390,7 @@ class ExplorerWindow(QMainWindow):
                 if payload is None:
                     payload = source.read_bytes()
                 target = temp_root / (Path(name).stem + ".txt")
-                if suffix == ".spv" and payload[:4] == b"\x03\x02\x23\x07":
+                if payload[:4] == b"\x03\x02\x23\x07":
                     tool_candidates = [
                         Path(__file__).resolve().parent / "spirv-dis.exe",
                         Path(sys.executable).resolve().parent / "spirv-dis.exe",
@@ -1396,7 +1406,7 @@ class ExplorerWindow(QMainWindow):
                         check=True, capture_output=True, text=True
                     )
                 else:
-                    target.write_bytes(payload)
+                    raise ValueError("El archivo .spv no contiene una cabecera SPIR-V binaria válida.")
             if not program:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
                 QTimer.singleShot(600000, lambda p=temp_root: __import__("shutil").rmtree(p, ignore_errors=True))
