@@ -19,7 +19,7 @@
         "use_internal": "Use explorer tools",
         "browse": "Browse...",
         "file_tools": "Tools by file type",
-        "manage": "Manage",
+        "manage": "Open with",
         "editing": "Edit",
         "settings_saved": "Settings saved",
         "explorer_about": "AMI: Resource Explorer\nVulkan resource modification suite.\n\nExternal tool and language settings.",
@@ -215,6 +215,8 @@
         "new_folder": "Folder",
         "new_folder_name": "New folder name:",
         "new_folder_default": "New folder",
-        "folder_exists": "A folder or item with that name already exists."
+        "folder_exists": "A folder or item with that name already exists.",
+        "open_with": "Open with",
+        "generic_conversion": "Use generic conversion"
     }
 }
