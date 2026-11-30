@@ -11,6 +11,7 @@ import sys
 import traceback
 import subprocess
 import json
+import html
 from pathlib import Path
 
 # Priorizar los módulos que se distribuyen junto al visor (o dentro del bundle
@@ -26,7 +27,7 @@ from PySide6.QtGui import QAction, QImage, QPixmap, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QSizePolicy,
     QTreeWidget, QTreeWidgetItem, QLabel, QTextEdit, QFileDialog, QMessageBox,
-    QComboBox, QToolBar, QStatusBar, QCheckBox, QScrollArea, QPushButton, QDoubleSpinBox, QMenu,
+    QComboBox, QToolBar, QStatusBar, QCheckBox, QScrollArea, QPushButton, QDoubleSpinBox, QMenu, QTextBrowser,
     QDialog, QTabWidget, QFormLayout, QDialogButtonBox, QSpacerItem, QProgressBar
 )
 from xxami_logging import configure_crash_logging, log_message
@@ -744,8 +745,11 @@ class ModelViewer(QMainWindow):
         )
         self.details_toggle.clicked.connect(self._toggle_details_overlay)
         overlay_layout.addWidget(self.details_toggle)
-        self.details = QTextEdit()
+        self.details = QTextBrowser()
         self.details.setReadOnly(True)
+        self.details.setOpenLinks(False)
+        self.details.anchorClicked.connect(self._open_shader_in_explorer)
+        self._shader_link_paths = {}
         self.details.setMinimumWidth(230)
         self.details.setStyleSheet(
             "QTextEdit { background:rgba(12,14,17,145); color:#e8eaed; "
@@ -1212,42 +1216,117 @@ class ModelViewer(QMainWindow):
 
     def _set_mesh_details(self, mesh, title):
         lines = [title]
+        rich_lines = [html.escape(title)]
+        self._shader_link_paths = {}
+
+        def add_line(value):
+            lines.append(value)
+            rich_lines.append(html.escape(str(value)))
+
         if not mesh.vacia:
-            lines.append(f"{len(mesh.pos):,} vértices · {len(mesh.caras):,} triángulos · {len(mesh.lineas):,} líneas")
+            add_line(f"{len(mesh.pos):,} vértices · {len(mesh.caras):,} triángulos · {len(mesh.lineas):,} líneas")
             if mesh.info:
-                lines.append(f"Stride: {mesh.info.get('stride', '?')} · Índices: {getattr(mesh.info.get('ib'), 'name', '?')}")
+                add_line(f"Stride: {mesh.info.get('stride', '?')} · Índices: {getattr(mesh.info.get('ib'), 'name', '?')}")
             if mesh.uv is not None:
-                lines.append("Coordenadas UV disponibles")
+                add_line("Coordenadas UV disponibles")
         else:
-            lines.append("No se pudo reconstruir geometría.")
-        lines.extend("⚠ " + warning for warning in mesh.avisos)
+            add_line("No se pudo reconstruir geometría.")
+        for warning in mesh.avisos:
+            add_line("⚠ " + warning)
+
         if self.trace and self.draw:
             draw = self.draw
-            lines.extend(["", self.trace.resumen_draw(draw)])
+            summary = self.trace.resumen_draw(draw)
+            lines.extend(["", summary])
+            rich_lines.extend(["", html.escape(summary)])
             render_pass = self.trace.pases[draw.pase]
-            lines.append(f"Render pass {render_pass['indice']} · {render_pass['w']}×{render_pass['h']} · command buffer {draw.cb}")
-            lines.append(f"Pipeline: {draw.pipeline}")
-            lines.append("Shaders:")
-            for stage, hash_hex in self.trace.shaders_de(draw):
+            add_line(f"Render pass {render_pass['indice']} · {render_pass['w']}×{render_pass['h']} · command buffer {draw.cb}")
+            add_line(f"Pipeline: {draw.pipeline}")
+            shader_heading = self.viewer_text("shader_stages", "Shaders:")
+            add_line(shader_heading)
+            shader_entries = self.trace.shaders_de(draw)
+            if not shader_entries:
+                add_line("  " + self.viewer_text("shader_unavailable", "(no disponible)"))
+            for stage, hash_hex in shader_entries:
                 info = self.trace.shaders.get(hash_hex) or {}
-                name = info.get('file', f'shader_{hash_hex}.spv')
-                lines.append(f"  {stage}: {name}" + ("" if self.index.buscar(name, self.trace.carpeta) else " (no encontrado)"))
-            lines.append("Texturas enlazadas:")
+                name = info.get("file", f"shader_{hash_hex}.spv")
+                stage_parts = str(stage).casefold().split("+")
+                if "vertex" in stage_parts:
+                    stage_label = self.viewer_text("vertex_shader", "Vertex shader")
+                elif "fragment" in stage_parts:
+                    stage_label = self.viewer_text("pixel_shader", "Pixel shader")
+                else:
+                    stage_label = str(stage).replace("_", " ").title() + " shader"
+                resolved = self.index.buscar(name, self.trace.carpeta)
+                if resolved is None:
+                    resolved = self.index.buscar_por_hash("shader", hash_hex, self.trace.carpeta)
+                found = bool(resolved and resolved.is_file())
+                prefix = f"  {stage_label}: "
+                lines.append(prefix + name + ("" if found else " (" + self.viewer_text("shader_not_found", "no encontrado") + ")"))
+                if found:
+                    link_id = str(len(self._shader_link_paths))
+                    self._shader_link_paths[link_id] = Path(resolved).resolve()
+                    rich_lines.append(
+                        html.escape(prefix) +
+                        f'<a href="xxami-shader:{link_id}" style="color:#27b59a;text-decoration:none;font-weight:600;">{html.escape(name)}</a>'
+                    )
+                else:
+                    rich_lines.append(html.escape(lines[-1]))
+            textures_heading = self.viewer_text("linked_textures", "Texturas enlazadas:")
+            add_line(textures_heading)
             textures = self.trace.texturas_de(draw)
             if not textures:
-                lines.append("  (ninguna)")
+                add_line("  (ninguna)")
             for descriptor_set, binding, _element, hash_hex, info in textures:
-                name = (info or {}).get('file', f'tex_{hash_hex}' if hash_hex else 'imagen sin identificar')
+                name = (info or {}).get("file", f"tex_{hash_hex}" if hash_hex else "imagen sin identificar")
                 resolved = self.index.buscar(name, self.trace.carpeta) if hash_hex else None
                 if hash_hex and resolved is None:
-                    resolved = self.index.buscar_por_hash('tex', hash_hex, self.trace.carpeta)
-                lines.append(f"  set {descriptor_set} binding {binding}: {name}" + ("" if resolved else " (no encontrada)"))
+                    resolved = self.index.buscar_por_hash("tex", hash_hex, self.trace.carpeta)
+                add_line(f"  set {descriptor_set} binding {binding}: {name}" + ("" if resolved else " (no encontrada)"))
             uniforms = self.trace.buffers_uniformes_de(draw)
             if uniforms:
-                lines.append("Buffers uniformes / storage:")
+                add_line(self.viewer_text("uniform_buffers", "Buffers uniformes / storage:"))
                 for entry in uniforms:
-                    lines.append(f"  set {entry['set']} binding {entry['binding']} · {entry['tipo']} · buffer {entry['buffer']} · offset {entry['offset']} · rango {entry['rango']}")
-        self.details.setPlainText("\n".join(lines))
+                    add_line(f"  set {entry['set']} binding {entry['binding']} · {entry['tipo']} · buffer {entry['buffer']} · offset {entry['offset']} · rango {entry['rango']}")
+        self.details.setHtml("<br>".join(rich_lines))
+
+    def _open_shader_in_explorer(self, url):
+        link_id = url.toString().partition(":")[2]
+        shader_path = self._shader_link_paths.get(link_id)
+        if not shader_path or not shader_path.is_file():
+            self.statusBar().showMessage(
+                self.viewer_text("shader_not_found", "No se encontró el shader."), 5000
+            )
+            return
+        app_dir = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+                   else Path(__file__).resolve().parent)
+        explorer_exe = next((candidate for candidate in (
+            app_dir / "AMI Explorer.exe",
+            app_dir / "AMI Resource Explorer.exe",
+            app_dir / "XXAMI Explorer.exe",
+            app_dir / "file_explorer_qt.exe",
+        ) if candidate.is_file()), None)
+        if explorer_exe is not None:
+            command = [str(explorer_exe), "--open-editor", str(shader_path)]
+        else:
+            explorer_script = app_dir / "file_explorer_qt.py"
+            if getattr(sys, "frozen", False) or not explorer_script.is_file():
+                QMessageBox.warning(
+                    self, self.viewer_text("shader_editor_title", "Editor de shaders"),
+                    self.viewer_text(
+                        "shader_editor_missing",
+                        "No se encontró AMI Resource Explorer junto al visor. Coloca AMI Explorer.exe en la misma carpeta."
+                    )
+                )
+                return
+            command = [sys.executable, str(explorer_script), "--open-editor", str(shader_path)]
+        try:
+            subprocess.Popen(command, cwd=str(app_dir), close_fds=True)
+        except Exception as exc:
+            QMessageBox.warning(
+                self, self.viewer_text("shader_editor_title", "Editor de shaders"),
+                self.viewer_text("shader_editor_start_error", "No se pudo abrir el editor interno: {error}").format(error=exc)
+            )
 
     def _update_materials_for_draw(self):
         candidates = []
