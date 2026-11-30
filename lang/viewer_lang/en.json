@@ -94,6 +94,16 @@
     "backend_active": "{label} active · {vendor} · {renderer}",
     "loading": "Loading…",
     "loading_adapters": "Loading graphics adapters…",
-    "adapter_query_error": "Could not query all adapters: {error}"
+    "adapter_query_error": "Could not query all adapters: {error}",
+    "shader_stages": "Shaders:",
+    "vertex_shader": "Vertex shader",
+    "pixel_shader": "Pixel shader",
+    "shader_unavailable": "(unavailable)",
+    "shader_not_found": "not found",
+    "linked_textures": "Linked textures:",
+    "uniform_buffers": "Uniform / storage buffers:",
+    "shader_editor_title": "Shader editor",
+    "shader_editor_missing": "AMI Resource Explorer was not found next to the Viewer. Place AMI Explorer.exe in the same folder.",
+    "shader_editor_start_error": "Could not open the internal editor: {error}"
   }
 }
