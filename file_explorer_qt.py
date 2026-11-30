@@ -2182,14 +2182,47 @@ QStatusBar {{ background:{PANEL}; color:{MUTED}; }}
 QToolBar {{ background:{PANEL}; border:0; spacing:6px; }}
 """
 
+def _standalone_editor_translation():
+    """Carga el mismo catálogo externo que usa la ventana del Explorador."""
+    app_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    config = QSettings(str(app_dir / "explorer.ini"), QSettings.IniFormat)
+    language = str(config.value("general/language", "es"))
+    language_dir = app_dir / "lang" / "explorer_lang"
+    bundled_dir = Path(getattr(sys, "_MEIPASS", app_dir)) / "lang" / "explorer_lang"
+    if not language_dir.is_dir() and bundled_dir.is_dir():
+        language_dir = bundled_dir
+    catalog_path = language_dir / (language + ".json")
+    try:
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8-sig"))
+        strings = catalog.get("strings", {})
+        if isinstance(strings, dict):
+            return lambda key, fallback: strings.get(key, fallback)
+    except (OSError, ValueError, TypeError):
+        pass
+    return lambda key, fallback: fallback
+
+
 def main():
     parser=argparse.ArgumentParser(description="XXAMI Explorer independiente")
     parser.add_argument("path",nargs="?",help="Carpeta inicial")
     parser.add_argument("--log-path",help="Ruta opcional al registro de diagnóstico compartido")
+    parser.add_argument("--open-editor",metavar="FILE",help="Abre únicamente el editor interno para un archivo")
     args=parser.parse_args()
     log_path=configure_crash_logging(args.log_path,"Explorer")
-    app=QApplication(sys.argv); app.setStyle("Fusion")
+    app=QApplication([sys.argv[0]]); app.setStyle("Fusion")
     app.setWindowIcon(application_icon("explorer_icon"))
+    if args.open_editor:
+        path=Path(args.open_editor).expanduser().resolve()
+        if not path.is_file():
+            QMessageBox.critical(None,"AMI: Code Editor",f"No se encontró el archivo:\\n{path}")
+            return
+        try:
+            editor=ShaderEditor(path,path.read_bytes(),translate=_standalone_editor_translation())
+            editor.show()
+            sys.exit(app.exec())
+        except Exception as exc:
+            QMessageBox.critical(None,"AMI: Code Editor",str(exc))
+            return
     win=ExplorerWindow(args.path,log_path); win.show(); sys.exit(app.exec())
 
 if __name__=="__main__":main()
