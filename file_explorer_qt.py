@@ -426,11 +426,13 @@ def write_archive_entries(archive_path, replacements=None, additions=None):
 
 class ShaderEditor(QMainWindow):
     def _tr(self,key,fallback):
+        if self._translate is not None:
+            return self._translate(key, fallback)
         owner=self.parent()
         return owner.tr(key,fallback) if owner is not None and hasattr(owner,"tr") else fallback
 
-    def __init__(self,path,data,parent=None,save_handler=None):
-        super().__init__(parent); self.path=Path(path); self.save_handler=save_handler
+    def __init__(self,path,data,parent=None,save_handler=None,translate=None):
+        super().__init__(parent); self.path=Path(path); self.save_handler=save_handler; self._translate=translate
         self.original_spv=self.path.suffix.lower()==".spv"; self.active_language=self.path.suffix.lower().lstrip(".")
         self.is_decompiled=False; self.setWindowTitle(f"{self._tr('open_code_editor', 'AMI: Code Editor')} — {self.path.name}"); self.setWindowIcon(application_icon("code_editor_icon"))
         self.resize(1050,760); self.setStyleSheet(STYLE)
