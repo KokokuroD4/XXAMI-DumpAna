@@ -1161,11 +1161,40 @@ class ModelViewer(QMainWindow):
         self.details.setPlainText("\n".join(lines))
 
     def load_part(self, path):
+        path = Path(path).resolve()
         self.trace = None
         self.draw = None
-        self.current_buffer = Path(path)
+        self.current_buffer = path
         self.mesh = X.construir_malla_part(path)
-        self._set_mesh_details(self.mesh, Path(path).name)
+
+        # Las partes de un modelo empaquetado conservan en su nombre el hash
+        # del buffer usado durante la captura. Si existe un frame_trace que
+        # registre ese mismo recurso, se puede recuperar el pipeline y sus shaders.
+        part_match = _RE_PART.match(path.name)
+        if part_match:
+            hash_hex = part_match.group(1).lower()
+            candidates = sorted(
+                self.index.trazas,
+                key=lambda trace_path: (
+                    trace_path.parent != path.parent,
+                    trace_path.parent.name.lower(),
+                ),
+            )
+            for trace_path in candidates:
+                try:
+                    if hash_hex not in trace_path.read_text(encoding="utf-8", errors="ignore"):
+                        continue
+                    trace = self.traces.get(str(trace_path)) or X.Trace(trace_path)
+                    self.traces[str(trace_path)] = trace
+                    draws = self._draws_using_buffer(trace, hash_hex)
+                    if draws:
+                        self.trace, self.draw = trace, draws[0]
+                        self._populate_trace_tree(trace)
+                        break
+                except Exception:
+                    continue
+
+        self._set_mesh_details(self.mesh, path.name)
         self._update_materials((self.mesh.info or {}).get("texturas", []))
         self.redraw(force=True)
 
