@@ -337,7 +337,7 @@ class ShaderHighlighter(QSyntaxHighlighter):
         elif self.language=="ini":
             self.ini_control_format = fmt("#c586c0", True)
             self.ini_control_pattern = re.compile(
-                r"^\s*(?:if\b.*|else\s+if\b.*|else\b.*|endif\b.*)$",
+                r"^\s*(?:if\b.*|else\s+if\b.*|elif\b.*|else\b.*|endif\b.*)$",
                 re.IGNORECASE
             )
             self.rules=[
@@ -782,8 +782,8 @@ class ExplorerTab(QWidget):
         key=keys.get(raw)
         return self.window().tr(key,raw) if key and isinstance(self.window(),ExplorerWindow) else raw
 
-    def __init__(self,path,archive=None):
-        super().__init__(); self.path=Path(path); self.archive=Path(archive) if archive else None; self.inside=""
+    def __init__(self,path,archive=None,parent=None):
+        super().__init__(parent); self.path=Path(path); self.archive=Path(archive) if archive else None; self.inside=""
         self.history=[]; self.future=[]; self.selected=None; self._thumbnail_generation=0
         self._load_generation=0; self._load_entries=[]; self._load_index=0; self._load_worker=None
         self._grid_clearing=False; self._load_ready=False; self._load_error=""
@@ -2063,9 +2063,9 @@ class ExplorerWindow(QMainWindow):
     def open_folder(self,path):
         p=Path(path).expanduser()
         if not p.is_dir():QMessageBox.warning(self,self.tr("folder_error", "Carpeta"),self.tr("no_folder", "No existe la carpeta:\n{path}").format(path=p));return
-        tab=ExplorerTab(p); self.tabs.addTab(tab,p.name or str(p)); self.tabs.setCurrentWidget(tab); self.sync_path()
+        tab=ExplorerTab(p,parent=self); self.tabs.addTab(tab,p.name or str(p)); self.tabs.setCurrentWidget(tab); self.sync_path()
     def add_archive(self,path):
-        tab=ExplorerTab(path,archive=path)
+        tab=ExplorerTab(path,archive=path,parent=self)
         tab.banner.setText(self.tr("package_banner", "PAQUETE DE MOD · ZIP SIN COMPRESIÓN"))
         self.tabs.addTab(tab,"📦 "+Path(path).name); self.tabs.setCurrentWidget(tab); self.sync_path()
     def close_tab(self,i):
