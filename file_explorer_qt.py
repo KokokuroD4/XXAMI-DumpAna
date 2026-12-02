@@ -4,7 +4,7 @@
 Dependencia: PySide6 (pip install PySide6). No utiliza Tkinter.
 """
 from __future__ import annotations
-import argparse, os, re, sys, zipfile, tempfile, subprocess, json, traceback
+import argparse, hashlib, os, re, sys, zipfile, tempfile, subprocess, json, traceback
 from pathlib import Path
 from PySide6.QtCore import Qt, QSize, QDir, QObject, Signal, QRunnable, QThreadPool, QPoint, QTimer, QSettings, QProcess, QUrl
 from PySide6.QtWidgets import QFileSystemModel, QCompleter, QToolButton
@@ -2009,25 +2009,31 @@ class ExplorerWindow(QMainWindow):
     def current(self):return self.tabs.currentWidget()
     def show_child(self,w):self.children.append(w); w.show()
     def texture_source_path(self,tab,name,data=None):
-        if not tab.archive:return str(tab.path/name)
         if data is None:data=tab.get_bytes(name)
-        source=Path(tempfile.gettempdir())/("xxami_texture_"+str(abs(hash((str(tab.archive),tab.inside,name))))+".ktx2")
-        if not source.exists() or source.stat().st_size!=len(data):source.write_bytes(data)
+        if not tab.archive:return str(tab.path/name)
+        # Cada versión del contenido obtiene una ruta temporal distinta. No basta
+        # con comparar el tamaño: dos ediciones pueden producir KTX2 del mismo peso.
+        content_id=hashlib.sha256(data).hexdigest()
+        archive_id=abs(hash((str(tab.archive.resolve()),tab.inside,name)))
+        source=Path(tempfile.gettempdir())/f"xxami_texture_{archive_id}_{content_id}.ktx2"
+        if not source.exists():source.write_bytes(data)
         return str(source)
     def decode_texture(self,source,rapido=False):
         texture_decoder = load_texture_decoder()
-        st=Path(source).stat()
-        output=Path(tempfile.gettempdir())/("xxami_decoded_"+str(abs(hash((str(Path(source).resolve()),st.st_size,st.st_mtime_ns,rapido))))+".png")
+        source_path=Path(source).resolve()
+        content_id=hashlib.sha256(source_path.read_bytes()).hexdigest()
+        output=Path(tempfile.gettempdir())/f"xxami_decoded_{content_id}_{int(bool(rapido))}.png"
         if not output.exists():
             class Context: unswizzle_activo=False
             ctx=Context(); ctx._diagnostico_textura={}
-            if not texture_decoder.textura_a_png(ctx,str(source),str(output),rapido=rapido):
-                raise RuntimeError(ctx._diagnostico_textura.get(str(source)) or "No se pudo decodificar KTX2.")
+            if not texture_decoder.textura_a_png(ctx,str(source_path),str(output),rapido=rapido):
+                raise RuntimeError(ctx._diagnostico_textura.get(str(source_path)) or "No se pudo decodificar KTX2.")
         return output
     def queue_texture_thumbnail(self,tab,index,name,generation):
         try:
-            data=tab.get_bytes(name); source=self.texture_source_path(tab,name,data); st=Path(source).stat()
-            output=Path(tempfile.gettempdir())/("xxami_thumb_"+str(abs(hash((source,st.st_size,st.st_mtime_ns))))+".png")
+            data=tab.get_bytes(name); source=self.texture_source_path(tab,name,data)
+            content_id=hashlib.sha256(data).hexdigest()
+            output=Path(tempfile.gettempdir())/f"xxami_thumb_{content_id}.png"
             if output.exists():
                 self._apply_texture_thumbnail(id(tab),generation,index,str(output),""); return
             worker=TextureThumbWorker(id(tab),generation,index,source,str(output))
