@@ -172,6 +172,61 @@ def validar_compatibilidad(ruta_original, ruta_nueva):
             raise Ktx2Error(f"el nivel {i} mide {b[2]} bytes y el original {a[2]}")
 
 
+
+def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_salida):
+    """Crea un KTX2 2D de un solo nivel, relleno de negro y validado."""
+    try:
+        ancho, alto, formato_vk = int(ancho), int(alto), int(formato_vk)
+        if not (1 <= ancho <= 16384 and 1 <= alto <= 16384):
+            raise Ktx2Error("las dimensiones deben estar entre 1 y 16384 píxeles")
+        import tempfile
+        from PIL import Image
+        destino = Path(ruta_salida)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        tmp_salida = destino.with_name(destino.name + ".tmp")
+        try:
+            with tempfile.TemporaryDirectory(prefix="xxami_ktx2_") as temp_dir:
+                png = Path(temp_dir) / "black.png"
+                Image.new("RGBA", (ancho, alto), (0, 0, 0, 255)).save(png, format="PNG")
+                cmd = comando_ktx_create(ktx_exe, nombre_formato, png, tmp_salida, 1)
+                try:
+                    result = subprocess.run(
+                        cmd, capture_output=True, text=True,
+                        creationflags=_flags_subproceso()
+                    )
+                except OSError as exc:
+                    raise Ktx2Error(f"no se pudo ejecutar ktx.exe: {exc}") from exc
+                if result.returncode != 0:
+                    output = (result.stderr or result.stdout or "").strip()
+                    raise Ktx2Error(
+                        f"ktx create falló (código {result.returncode}): {output[-500:]}"
+                    )
+                info = leer_cabecera(tmp_salida)
+                if info.super != 0:
+                    raise Ktx2Error("el KTX2 generado utiliza supercompresión inesperada")
+                if info.fmt != formato_vk:
+                    raise Ktx2Error(
+                        f"el formato generado es fmt{info.fmt}, pero se solicitó fmt{formato_vk}"
+                    )
+                if (info.w, info.h) != (ancho, alto):
+                    raise Ktx2Error(
+                        f"las dimensiones generadas son {info.w}x{info.h}, "
+                        f"pero se solicitaron {ancho}x{alto}"
+                    )
+                if info.n_niveles != 1 or not info.es_simple:
+                    raise Ktx2Error("el resultado no es una textura 2D simple de un solo nivel")
+            os.replace(tmp_salida, destino)
+            return True, ""
+        finally:
+            try:
+                if tmp_salida.exists():
+                    tmp_salida.unlink()
+            except OSError:
+                pass
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
 def crear_reemplazo(ktx_exe, nombre_formato, ruta_png, ruta_original, ruta_salida, calidad="medium"):
     """Crea 'ruta_salida' (.ktx2) a partir de un PNG con el formato/tamaño/niveles del original.
     Devuelve (True, "") o (False, "motivo"). Nunca deja un archivo a medias en 'ruta_salida'."""
