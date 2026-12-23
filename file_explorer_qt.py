@@ -13,7 +13,7 @@ from xxami_logging import configure_crash_logging, log_message
 from PySide6.QtWidgets import (QStyle, QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QTabWidget, QSplitter, QListWidget, QListWidgetItem, QLabel,
     QFileDialog, QMessageBox, QFrame, QScrollArea, QPlainTextEdit, QToolBar, QStatusBar,
-    QAbstractItemView, QGridLayout, QDialog, QSlider, QComboBox, QMenu, QTextEdit, QInputDialog, QProgressBar, QStackedWidget, QGroupBox, QCheckBox)
+    QAbstractItemView, QGridLayout, QDialog, QSlider, QComboBox, QMenu, QTextEdit, QInputDialog, QProgressBar, QStackedWidget, QGroupBox, QCheckBox, QFormLayout, QSpinBox)
 
 BG="#202124"; PANEL="#292b2f"; PANEL2="#202226"; TEXT="#e8eaed"; MUTED="#aeb4bd"
 GREEN="#00e878"; SELECT="#173d30"; MOD="#59452b"
@@ -1746,6 +1746,7 @@ class ExplorerWindow(QMainWindow):
             (self.tr("new_control", "Archivo de control (INI)"), ".ini"),
             (self.tr("new_shader_asm", "Archivo shader (.s)"), ".s"),
             (self.tr("new_shader_glsl", "Archivo shader (.glsl)"), ".glsl"),
+            (self.tr("new_ktx2", "Textura KTX2"), ".ktx2"),
             (self.tr("new_xmod", "Empaquetado XMOD"), ".xmod"),
             (self.tr("new_mlpk", "Empaquetado de mods MLPK"), ".mlpk"),
         ]
@@ -1770,7 +1771,166 @@ class ExplorerWindow(QMainWindow):
             paste.triggered.connect(lambda: self.paste_selected(tab))
         menu.exec(global_position)
 
+    def _create_ktx2_dialog(self, tab):
+        """Crea una textura KTX2 nueva mediante ktx.exe, con píxeles negros."""
+        formats = [
+            (9, "R8_UNORM", "R de 8 bits, normalizado"),
+            (10, "R8_SNORM", "R de 8 bits, normalizado con signo"),
+            (13, "R8_UINT", "R de 8 bits, entero sin signo"),
+            (14, "R8_SINT", "R de 8 bits, entero con signo"),
+            (16, "R8G8_UNORM", "RG de 8 bits, normalizado"),
+            (17, "R8G8_SNORM", "RG de 8 bits, normalizado con signo"),
+            (20, "R8G8_UINT", "RG de 8 bits, entero sin signo"),
+            (21, "R8G8_SINT", "RG de 8 bits, entero con signo"),
+            (23, "R8G8B8_UNORM", "RGB de 8 bits, normalizado"),
+            (29, "R8G8B8_SRGB", "RGB de 8 bits, sRGB"),
+            (30, "B8G8R8_UNORM", "BGR de 8 bits, normalizado"),
+            (36, "B8G8R8_SRGB", "BGR de 8 bits, sRGB"),
+            (37, "R8G8B8A8_UNORM", "RGBA de 8 bits, normalizado"),
+            (38, "R8G8B8A8_SNORM", "RGBA de 8 bits, normalizado con signo"),
+            (41, "R8G8B8A8_UINT", "RGBA de 8 bits, entero sin signo"),
+            (42, "R8G8B8A8_SINT", "RGBA de 8 bits, entero con signo"),
+            (43, "R8G8B8A8_SRGB", "RGBA de 8 bits, sRGB"),
+            (44, "B8G8R8A8_UNORM", "BGRA de 8 bits, normalizado"),
+            (50, "B8G8R8A8_SRGB", "BGRA de 8 bits, sRGB"),
+            (97, "R16G16B16A16_SFLOAT", "RGBA de 16 bits, coma flotante"),
+            (109, "R32G32B32A32_SFLOAT", "RGBA de 32 bits, coma flotante"),
+            (131, "BC1_RGB_UNORM_BLOCK", "BC1/DXT1, RGB comprimido"),
+            (132, "BC1_RGB_SRGB_BLOCK", "BC1/DXT1, RGB comprimido sRGB"),
+            (133, "BC1_RGBA_UNORM_BLOCK", "BC1/DXT1, RGBA comprimido"),
+            (134, "BC1_RGBA_SRGB_BLOCK", "BC1/DXT1, RGBA comprimido sRGB"),
+            (137, "BC3_UNORM_BLOCK", "BC3/DXT5, RGBA comprimido"),
+            (138, "BC3_SRGB_BLOCK", "BC3/DXT5, RGBA comprimido sRGB"),
+            (141, "BC5_UNORM_BLOCK", "BC5, dos canales comprimidos"),
+            (142, "BC5_SNORM_BLOCK", "BC5, dos canales comprimidos con signo"),
+            (145, "BC7_UNORM_BLOCK", "BC7, RGBA comprimido de alta calidad"),
+            (146, "BC7_SRGB_BLOCK", "BC7, RGBA comprimido sRGB"),
+            (157, "ASTC_4x4_UNORM_BLOCK", "ASTC 4×4, comprimido"),
+            (158, "ASTC_4x4_SRGB_BLOCK", "ASTC 4×4, comprimido sRGB"),
+            (159, "ASTC_5x4_UNORM_BLOCK", "ASTC 5×4, comprimido"),
+            (160, "ASTC_5x4_SRGB_BLOCK", "ASTC 5×4, comprimido sRGB"),
+            (161, "ASTC_5x5_UNORM_BLOCK", "ASTC 5×5, comprimido"),
+            (162, "ASTC_5x5_SRGB_BLOCK", "ASTC 5×5, comprimido sRGB"),
+            (163, "ASTC_6x5_UNORM_BLOCK", "ASTC 6×5, comprimido"),
+            (164, "ASTC_6x5_SRGB_BLOCK", "ASTC 6×5, comprimido sRGB"),
+            (165, "ASTC_6x6_UNORM_BLOCK", "ASTC 6×6, comprimido"),
+            (166, "ASTC_6x6_SRGB_BLOCK", "ASTC 6×6, comprimido sRGB"),
+            (167, "ASTC_8x5_UNORM_BLOCK", "ASTC 8×5, comprimido"),
+            (168, "ASTC_8x5_SRGB_BLOCK", "ASTC 8×5, comprimido sRGB"),
+            (169, "ASTC_8x6_UNORM_BLOCK", "ASTC 8×6, comprimido"),
+            (170, "ASTC_8x6_SRGB_BLOCK", "ASTC 8×6, comprimido sRGB"),
+            (171, "ASTC_8x8_UNORM_BLOCK", "ASTC 8×8, comprimido"),
+            (172, "ASTC_8x8_SRGB_BLOCK", "ASTC 8×8, comprimido sRGB"),
+            (173, "ASTC_10x5_UNORM_BLOCK", "ASTC 10×5, comprimido"),
+            (174, "ASTC_10x5_SRGB_BLOCK", "ASTC 10×5, comprimido sRGB"),
+            (175, "ASTC_10x6_UNORM_BLOCK", "ASTC 10×6, comprimido"),
+            (176, "ASTC_10x6_SRGB_BLOCK", "ASTC 10×6, comprimido sRGB"),
+            (177, "ASTC_10x8_UNORM_BLOCK", "ASTC 10×8, comprimido"),
+            (178, "ASTC_10x8_SRGB_BLOCK", "ASTC 10×8, comprimido sRGB"),
+            (179, "ASTC_10x10_UNORM_BLOCK", "ASTC 10×10, comprimido"),
+            (180, "ASTC_10x10_SRGB_BLOCK", "ASTC 10×10, comprimido sRGB"),
+            (181, "ASTC_12x10_UNORM_BLOCK", "ASTC 12×10, comprimido"),
+            (182, "ASTC_12x10_SRGB_BLOCK", "ASTC 12×10, comprimido sRGB"),
+            (183, "ASTC_12x12_UNORM_BLOCK", "ASTC 12×12, comprimido"),
+            (184, "ASTC_12x12_SRGB_BLOCK", "ASTC 12×12, comprimido sRGB"),
+        ]
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.tr("new_ktx2", "Crear textura KTX2"))
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        name_edit = QLineEdit("new_texture")
+        format_combo = QComboBox()
+        for number, vk_name, description in formats:
+            format_combo.addItem(f"fmt{number} ({description})", (number, vk_name))
+        default_index = format_combo.findData((43, "R8G8B8A8_SRGB"))
+        if default_index >= 0:
+            format_combo.setCurrentIndex(default_index)
+        width_spin = QSpinBox()
+        width_spin.setRange(1, 16384)
+        width_spin.setValue(1024)
+        height_spin = QSpinBox()
+        height_spin.setRange(1, 16384)
+        height_spin.setValue(1024)
+        form.addRow(self.tr("resource_name", "Nombre"), name_edit)
+        form.addRow(self.tr("vulkan_format", "Formato Vulkan"), format_combo)
+        form.addRow(self.tr("texture_width", "Ancho"), width_spin)
+        form.addRow(self.tr("texture_height", "Alto"), height_spin)
+        layout.addLayout(form)
+        buttons = QHBoxLayout()
+        accept_button = QPushButton(self.tr("accept", "Aceptar"))
+        cancel_button = QPushButton(self.tr("cancel", "Cancelar"))
+        accept_button.clicked.connect(dialog.accept)
+        cancel_button.clicked.connect(dialog.reject)
+        buttons.addStretch(1)
+        buttons.addWidget(cancel_button)
+        buttons.addWidget(accept_button)
+        layout.addLayout(buttons)
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        raw_name = name_edit.text().strip()
+        if not raw_name:
+            return
+        if raw_name in (".", "..") or any(char in raw_name for char in '<>:"/\\|?*'):
+            QMessageBox.warning(self, self.tr("invalid_name", "Nombre no válido"),
+                                self.tr("enter_valid_filename", "Introduce un nombre de archivo válido."))
+            return
+        filename = raw_name if raw_name.lower().endswith(".ktx2") else raw_name + ".ktx2"
+        format_number, format_name = format_combo.currentData()
+        width, height = width_spin.value(), height_spin.value()
+        try:
+            import tempfile
+            import ktx2_util
+            ktx_exe = Path(__file__).resolve().parent / "ktx.exe"
+            if not ktx_exe.is_file():
+                ktx_exe = Path(sys.executable).resolve().parent / "ktx.exe"
+            if not ktx_exe.is_file():
+                raise FileNotFoundError("No se encontró ktx.exe junto al explorador o al ejecutable.")
+            with tempfile.TemporaryDirectory(prefix="xxami_ktx2_create_") as temp_dir:
+                output = Path(temp_dir) / filename
+                ok, error = ktx2_util.crear_textura_vacia(
+                    str(ktx_exe), format_name, format_number, width, height, str(output)
+                )
+                if not ok:
+                    raise RuntimeError(error)
+                payload = output.read_bytes()
+            if tab.archive:
+                entry_name = (tab.inside.strip("/") + "/" + filename).strip("/")
+                with zipfile.ZipFile(tab.archive, "r") as current:
+                    exists = entry_name in current.namelist()
+                if exists:
+                    answer = QMessageBox.question(
+                        self, self.tr("replace_file", "Reemplazar archivo"),
+                        self.tr("already_exists_replace", "Ya existe «{name}». ¿Quieres reemplazarlo?").format(name=filename),
+                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+                    )
+                    if answer != QMessageBox.Yes:
+                        return
+                write_archive_entries(tab.archive, replacements={entry_name: payload}, additions={entry_name: payload})
+            else:
+                target = tab.path / filename
+                if target.exists():
+                    answer = QMessageBox.question(
+                        self, self.tr("replace_file", "Reemplazar archivo"),
+                        self.tr("already_exists_replace", "Ya existe «{name}». ¿Quieres reemplazarlo?").format(name=filename),
+                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+                    )
+                    if answer != QMessageBox.Yes:
+                        return
+                temp_out = target.with_name(target.name + ".xxami_tmp")
+                temp_out.write_bytes(payload)
+                os.replace(temp_out, target)
+            tab.refresh()
+            self.sync_path()
+            self.statusBar().showMessage(self.tr("created", "Creado: {name}").format(name=filename), 5000)
+        except Exception as exc:
+            QMessageBox.critical(self, self.tr("create_file", "Crear archivo"),
+                                 self.tr("create_error", "No se pudo crear «{name}»:\\n{error}").format(name=filename, error=exc))
+
     def create_directory_item(self, tab, suffix):
+        if suffix == ".ktx2":
+            self._create_ktx2_dialog(tab)
+            return
         if suffix == "folder":
             raw_name, accepted = QInputDialog.getText(
                 self, self.tr("new_folder", "Nueva carpeta"),
