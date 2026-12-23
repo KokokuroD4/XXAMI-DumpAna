@@ -183,7 +183,7 @@ def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_s
         from PIL import Image
         destino = Path(ruta_salida)
         destino.parent.mkdir(parents=True, exist_ok=True)
-        tmp_salida = destino.with_name(destino.name + ".tmp")
+        tmp_salida = destino.with_name(destino.stem + ".tmp.ktx2")
         try:
             with tempfile.TemporaryDirectory(prefix="xxami_ktx2_") as temp_dir:
                 png = Path(temp_dir) / "black.png"
