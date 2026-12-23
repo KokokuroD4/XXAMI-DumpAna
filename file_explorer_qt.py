@@ -1751,8 +1751,9 @@ class ExplorerWindow(QMainWindow):
             (self.tr("new_mlpk", "Empaquetado de mods MLPK"), ".mlpk"),
         ]
         if is_xmod_archive:
-            # XXAMI no permite contenedores XMOD/MLPK anidados.
-            creations = creations[:3]
+            # XXAMI no permite contenedores XMOD/MLPK anidados, pero sí
+            # permite crear recursos KTX2 dentro del paquete.
+            creations = creations[:4]
             creations.append((self.tr("new_folder", "Carpeta"), "folder"))
         elif tab.archive and tab.archive.suffix.lower() == ".mlpk":
             creations = [(self.tr("new_xmod", "Empaquetado XMOD"), ".xmod")]
