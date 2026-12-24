@@ -1477,14 +1477,19 @@ class ExplorerWindow(QMainWindow):
                 image = QPixmap()
                 if image.loadFromData(data):
                     dimensions = f"{image.width()} × {image.height()}"
-            elif extension in {".dds", ".ktx"}:
-                try:
-                    import texture_decoder
-                    source_path = self.texture_source_path(tab, name, data)
-                    width, height = texture_decoder.parsear_dimensiones(source_path)
+            elif extension == ".dds" and len(data) >= 20 and data[:4] == b"DDS ":
+                height, width = struct.unpack_from("<II", data, 12)
+                if width > 0 and height > 0:
                     dimensions = f"{width} × {height}"
-                except Exception:
-                    pass
+            elif extension == ".ktx" and len(data) >= 44:
+                ktx1_identifier = bytes((0xAB, 0x4B, 0x54, 0x58, 0x20, 0x31, 0x31, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A))
+                if data[:12] == ktx1_identifier:
+                    endian = data[12:16]
+                    byte_order = "<" if endian == bytes((1, 2, 3, 4)) else ">" if endian == bytes((4, 3, 2, 1)) else None
+                    if byte_order:
+                        width, height = struct.unpack_from(byte_order + "II", data, 36)
+                        if width > 0 and height > 0:
+                            dimensions = f"{width} × {height}"
             size = len(data)
             if size >= 1024 * 1024:
                 size_text = f"{size / (1024 * 1024):.2f} MB"
