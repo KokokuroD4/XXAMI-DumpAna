@@ -1375,6 +1375,9 @@ class ExplorerWindow(QMainWindow):
         open_action = menu.addAction(self.tr("open", "Abrir"))
         edit_action = menu.addAction(self.tr("edit", "Editar"))
         menu.addSeparator()
+        properties_action = menu.addAction(self.tr("properties", "Propiedades"))
+        properties_action.setEnabled(len(selected) == 1 and not selected[0][1])
+        menu.addSeparator()
         cut_action = menu.addAction(self.tr("cut", "Cortar"))
         copy_action = menu.addAction(self.tr("copy", "Copiar"))
         rename_action = menu.addAction(self.tr("rename", "Renombrar"))
@@ -1383,12 +1386,143 @@ class ExplorerWindow(QMainWindow):
         edit_action.setEnabled(not multi and not selected[0][1])
         rename_action.setEnabled(not multi)
         open_action.triggered.connect(lambda: self.open_selected(tab, selected))
+        properties_action.triggered.connect(lambda: self.show_file_properties(tab, selected[0][0]))
         edit_action.triggered.connect(lambda: self.edit_selected(tab, selected[0][0]))
         cut_action.triggered.connect(lambda: self.copy_selected(tab, selected, True))
         copy_action.triggered.connect(lambda: self.copy_selected(tab, selected, False))
         rename_action.triggered.connect(lambda: self.rename_selected(tab, selected[0][0]))
         delete_action.triggered.connect(lambda: self.delete_selected(tab, selected))
         menu.exec(global_position)
+
+    def _format_vulkan_description(self, fmt):
+        """Devuelve el nombre Vulkan y una descripción legible del formato."""
+        try:
+            import texture_decoder
+            entry = texture_decoder.FORMATOS_VULKAN.get(int(fmt))
+        except Exception:
+            entry = None
+        if not entry:
+            return self.tr("unknown_vulkan_format", "Formato Vulkan no catalogado")
+        name = entry.get("nombre", "VkFormat")
+        upper = name.upper()
+        if upper.startswith("ASTC_"):
+            block = entry.get("bloque", "ASTC")
+            description = self.tr("format_astc", "ASTC {block}, textura comprimida").format(block=block)
+            if "SRGB" in upper:
+                description += " sRGB"
+        elif upper.startswith("ETC2_"):
+            description = self.tr("format_etc2", "ETC2, textura comprimida")
+            if "SRGB" in upper:
+                description += " sRGB"
+            description += ", RGBA" if "A8" in upper or "A1" in upper else ", RGB"
+        elif upper.startswith(("BC1_", "BC3_", "BC5_", "BC7_")):
+            family = upper.split("_", 1)[0]
+            description = self.tr("format_bc", "{family}, textura comprimida").format(family=family)
+            if "SRGB" in upper:
+                description += " sRGB"
+        else:
+            channels = "RGBA" if "A" in upper else "RGB" if "B8G8B8" in upper or "R8G8B8" in upper else "RG" if "G" in upper else "R"
+            bits = "16 bits por canal" if "16" in upper else "32 bits por canal" if "32" in upper else "8 bits por canal"
+            if "SFLOAT" in upper:
+                description = self.tr("format_float", "{channels}, punto flotante").format(channels=channels)
+            else:
+                description = self.tr("format_uncompressed", "{channels}, {bits}").format(channels=channels, bits=bits)
+                if "SRGB" in upper:
+                    description += ", sRGB"
+                elif "SNORM" in upper:
+                    description += ", normalizado con signo"
+        return f"{name} ({description})"
+
+    def show_file_properties(self, tab, name):
+        """Muestra metadatos del archivo seleccionado, también dentro de XMOD/MLPK."""
+        try:
+            data = tab.get_bytes(name)
+            extension = Path(name).suffix.lower()
+            type_names = {
+                ".ktx2": self.tr("type_ktx2", "Textura Khronos 2.0"),
+                ".ktx": self.tr("type_ktx", "Textura Khronos KTX"),
+                ".webp": self.tr("type_webp", "Imagen WebP"),
+                ".png": self.tr("type_png", "Imagen PNG"),
+                ".jpg": self.tr("type_jpeg", "Imagen JPEG"),
+                ".jpeg": self.tr("type_jpeg", "Imagen JPEG"),
+                ".dds": self.tr("type_dds", "Textura DirectDraw Surface"),
+                ".tga": self.tr("type_tga", "Imagen TGA"),
+                ".bmp": self.tr("type_bmp", "Imagen BMP"),
+                ".xmod": self.tr("type_xmod", "Paquete XMOD"),
+                ".mlpk": self.tr("type_mlpk", "Paquete MLPK"),
+                ".spv": self.tr("type_spirv", "Shader SPIR-V binario"),
+                ".s": self.tr("type_spvasm", "SPIR-V Assembly"),
+                ".glsl": self.tr("type_glsl", "Shader GLSL"),
+                ".buf": self.tr("type_buffer", "Buffer binario"),
+                ".ini": self.tr("type_ini", "Archivo INI"),
+                ".json": self.tr("type_json", "Archivo JSON"),
+                ".txt": self.tr("type_text", "Archivo de texto"),
+            }
+            kind = type_names.get(extension, self.tr("type_file", "Archivo {extension}").format(extension=extension or self.tr("unknown", "desconocido")))
+            fmt_text = self.tr("not_applicable", "No aplicable")
+            dimensions = self.tr("not_applicable", "No aplicable")
+            if extension == ".ktx2":
+                import ktx2_util
+                source_path = self.texture_source_path(tab, name, data)
+                info = ktx2_util.leer_cabecera(source_path)
+                fmt_text = f"fmt{info.fmt} — {self._format_vulkan_description(info.fmt)}"
+                dimensions = f"{info.w} × {info.h}"
+                if info.d > 1:
+                    dimensions += f" × {info.d}"
+                if info.capas > 1:
+                    dimensions += self.tr("dimension_layers", " · {count} capas").format(count=info.capas)
+                if info.caras > 1:
+                    dimensions += self.tr("dimension_faces", " · {count} caras").format(count=info.caras)
+            elif extension in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}:
+                image = QPixmap()
+                if image.loadFromData(data):
+                    dimensions = f"{image.width()} × {image.height()}"
+            elif extension in {".dds", ".ktx"}:
+                try:
+                    import texture_decoder
+                    source_path = self.texture_source_path(tab, name, data)
+                    width, height = texture_decoder.parsear_dimensiones(source_path)
+                    dimensions = f"{width} × {height}"
+                except Exception:
+                    pass
+            size = len(data)
+            if size >= 1024 * 1024:
+                size_text = f"{size / (1024 * 1024):.2f} MB"
+            elif size >= 1024:
+                size_text = f"{size / 1024:.2f} KB"
+            else:
+                size_text = f"{size} B"
+            if tab.archive:
+                entry = (tab.inside.strip("/") + "/" + name).strip("/")
+                location = f"{tab.archive}!/{entry}"
+            else:
+                location = str((tab.path / name).resolve())
+            dialog = QDialog(self)
+            dialog.setWindowTitle(self.tr("file_properties_title", "Propiedades del archivo"))
+            dialog.setMinimumWidth(560)
+            layout = QVBoxLayout(dialog)
+            form = QFormLayout()
+            form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+            values = (
+                (self.tr("property_name", "Nombre del archivo"), name),
+                (self.tr("property_type", "Tipo"), kind),
+                (self.tr("property_format", "Formato"), fmt_text),
+                (self.tr("property_dimensions", "Dimensiones"), dimensions),
+                (self.tr("property_size", "Tamaño"), size_text),
+                (self.tr("property_location", "Ubicación"), location),
+            )
+            for label, value in values:
+                value_label = QLabel(value)
+                value_label.setWordWrap(True)
+                value_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                form.addRow(label + ":", value_label)
+            layout.addLayout(form)
+            close_button = QPushButton(self.tr("close", "Cerrar"))
+            close_button.clicked.connect(dialog.accept)
+            layout.addWidget(close_button, 0, Qt.AlignRight)
+            dialog.exec()
+        except Exception as exc:
+            QMessageBox.warning(self, self.tr("file_properties_title", "Propiedades del archivo"), self.tr("file_properties_error", "No se pudieron leer las propiedades:\\n{error}").format(error=exc))
 
     def open_selected(self, tab, selected):
         if len(selected) == 1:
