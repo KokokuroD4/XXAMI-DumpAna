@@ -4,7 +4,7 @@
 Dependencia: PySide6 (pip install PySide6). No utiliza Tkinter.
 """
 from __future__ import annotations
-import argparse, hashlib, os, re, sys, zipfile, tempfile, subprocess, json, traceback
+import argparse, hashlib, os, re, sys, zipfile, tempfile, subprocess, json, traceback, struct
 from pathlib import Path
 from PySide6.QtCore import Qt, QSize, QDir, QObject, Signal, QRunnable, QThreadPool, QPoint, QTimer, QSettings, QProcess, QUrl
 from PySide6.QtWidgets import QFileSystemModel, QCompleter, QToolButton
