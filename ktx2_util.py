@@ -173,12 +173,15 @@ def validar_compatibilidad(ruta_original, ruta_nueva):
 
 
 
-def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_salida):
-    """Crea un KTX2 2D de un solo nivel, relleno de negro y validado."""
+def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_salida, niveles=1):
+    """Crea un KTX2 2D negro, con la cantidad de niveles mip solicitada, y lo valida."""
     try:
-        ancho, alto, formato_vk = int(ancho), int(alto), int(formato_vk)
+        ancho, alto, formato_vk, niveles = int(ancho), int(alto), int(formato_vk), int(niveles)
         if not (1 <= ancho <= 16384 and 1 <= alto <= 16384):
             raise Ktx2Error("las dimensiones deben estar entre 1 y 16384 píxeles")
+        max_niveles = max(ancho, alto).bit_length()
+        if not (1 <= niveles <= max_niveles):
+            raise Ktx2Error(f"los niveles mip deben estar entre 1 y {max_niveles} para estas dimensiones")
         import tempfile
         from PIL import Image
         destino = Path(ruta_salida)
@@ -188,7 +191,7 @@ def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_s
             with tempfile.TemporaryDirectory(prefix="xxami_ktx2_") as temp_dir:
                 png = Path(temp_dir) / "black.png"
                 Image.new("RGBA", (ancho, alto), (0, 0, 0, 255)).save(png, format="PNG")
-                cmd = comando_ktx_create(ktx_exe, nombre_formato, png, tmp_salida, 1)
+                cmd = comando_ktx_create(ktx_exe, nombre_formato, png, tmp_salida, niveles)
                 try:
                     result = subprocess.run(
                         cmd, capture_output=True, text=True,
@@ -213,8 +216,12 @@ def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_s
                         f"las dimensiones generadas son {info.w}x{info.h}, "
                         f"pero se solicitaron {ancho}x{alto}"
                     )
-                if info.n_niveles != 1 or not info.es_simple:
-                    raise Ktx2Error("el resultado no es una textura 2D simple de un solo nivel")
+                if info.n_niveles != niveles:
+                    raise Ktx2Error(
+                        f"el KTX2 generado tiene {info.n_niveles} nivel(es), pero se solicitaron {niveles}"
+                    )
+                if not info.es_simple:
+                    raise Ktx2Error("el resultado no es una textura 2D simple")
             os.replace(tmp_salida, destino)
             return True, ""
         finally:
