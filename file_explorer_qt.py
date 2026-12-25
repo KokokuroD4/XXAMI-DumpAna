@@ -1461,12 +1461,14 @@ class ExplorerWindow(QMainWindow):
             kind = type_names.get(extension, self.tr("type_file", "Archivo {extension}").format(extension=extension or self.tr("unknown", "desconocido")))
             fmt_text = self.tr("not_applicable", "No aplicable")
             dimensions = self.tr("not_applicable", "No aplicable")
+            mip_levels = self.tr("not_applicable", "No aplicable")
             if extension == ".ktx2":
                 import ktx2_util
                 source_path = self.texture_source_path(tab, name, data)
                 info = ktx2_util.leer_cabecera(source_path)
                 fmt_text = f"fmt{info.fmt} — {self._format_vulkan_description(info.fmt)}"
                 dimensions = f"{info.w} × {info.h}"
+                mip_levels = self.tr("mip_levels", "{count} nivel(es)").format(count=info.n_niveles)
                 if info.d > 1:
                     dimensions += f" × {info.d}"
                 if info.capas > 1:
@@ -1513,6 +1515,7 @@ class ExplorerWindow(QMainWindow):
                 (self.tr("property_type", "Tipo"), kind),
                 (self.tr("property_format", "Formato"), fmt_text),
                 (self.tr("property_dimensions", "Dimensiones"), dimensions),
+                (self.tr("property_mip_levels", "Niveles mip"), mip_levels),
                 (self.tr("property_size", "Tamaño"), size_text),
                 (self.tr("property_location", "Ubicación"), location),
             )
@@ -1991,10 +1994,18 @@ class ExplorerWindow(QMainWindow):
         height_spin = QSpinBox()
         height_spin.setRange(1, 16384)
         height_spin.setValue(1024)
+        mip_spin = QSpinBox()
+        mip_spin.setRange(1, max(width_spin.value(), height_spin.value()).bit_length())
+        mip_spin.setValue(1)
+        def update_mip_limit(_value=None):
+            mip_spin.setMaximum(max(width_spin.value(), height_spin.value()).bit_length())
+        width_spin.valueChanged.connect(update_mip_limit)
+        height_spin.valueChanged.connect(update_mip_limit)
         form.addRow(self.tr("resource_name", "Nombre"), name_edit)
         form.addRow(self.tr("vulkan_format", "Formato Vulkan"), format_combo)
         form.addRow(self.tr("texture_width", "Ancho"), width_spin)
         form.addRow(self.tr("texture_height", "Alto"), height_spin)
+        form.addRow(self.tr("texture_mip_levels", "Niveles mip"), mip_spin)
         layout.addLayout(form)
         buttons = QHBoxLayout()
         accept_button = QPushButton(self.tr("accept", "Aceptar"))
@@ -2018,6 +2029,7 @@ class ExplorerWindow(QMainWindow):
         filename = raw_name if raw_name.lower().endswith(".ktx2") else raw_name + ".ktx2"
         format_number, format_name = format_combo.currentData()
         width, height = width_spin.value(), height_spin.value()
+        mip_levels = mip_spin.value()
         try:
             import tempfile
             import ktx2_util
@@ -2029,7 +2041,7 @@ class ExplorerWindow(QMainWindow):
             with tempfile.TemporaryDirectory(prefix="xxami_ktx2_create_") as temp_dir:
                 output = Path(temp_dir) / filename
                 ok, error = ktx2_util.crear_textura_vacia(
-                    str(ktx_exe), format_name, format_number, width, height, str(output)
+                    str(ktx_exe), format_name, format_number, width, height, str(output), mip_levels
                 )
                 if not ok:
                     raise RuntimeError(error)
