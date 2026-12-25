@@ -156,20 +156,26 @@ def comando_ktx_create(ktx_exe, nombre_formato, ruta_png, ruta_salida, niveles, 
     return cmd
 
 
-def validar_compatibilidad(ruta_original, ruta_nueva):
-    """Lanza Ktx2Error si el archivo nuevo no se podría inyectar en lugar del original."""
+def validar_compatibilidad(ruta_original, ruta_nueva, dimensiones_esperadas=None, niveles_esperados=None):
+    """Valida formato y estructura; permite dimensiones nuevas cuando se indican explícitamente."""
     o, n = leer_cabecera(ruta_original), leer_cabecera(ruta_nueva)
     if n.super != 0:
         raise Ktx2Error("el archivo generado tiene supercompresión")
     if n.fmt != o.fmt:
         raise Ktx2Error(f"el formato generado (fmt {n.fmt}) no coincide con el original (fmt {o.fmt})")
-    if (n.w, n.h) != (o.w, o.h):
-        raise Ktx2Error(f"el tamaño generado ({n.w}x{n.h}) no coincide con el original ({o.w}x{o.h})")
-    if n.n_niveles != o.n_niveles:
-        raise Ktx2Error(f"el archivo generado tiene {n.n_niveles} nivel(es) y el original {o.n_niveles}")
-    for i, (a, b) in enumerate(zip(o.indice, n.indice)):
-        if a[2] != b[2]:
-            raise Ktx2Error(f"el nivel {i} mide {b[2]} bytes y el original {a[2]}")
+    dimensiones = dimensiones_esperadas or (o.w, o.h)
+    if (n.w, n.h) != tuple(dimensiones):
+        raise Ktx2Error(
+            f"el tamaño generado ({n.w}x{n.h}) no coincide con el PNG editado "
+            f"({dimensiones[0]}x{dimensiones[1]})"
+        )
+    niveles = o.n_niveles if niveles_esperados is None else int(niveles_esperados)
+    if n.n_niveles != niveles:
+        raise Ktx2Error(f"el archivo generado tiene {n.n_niveles} nivel(es), se esperaban {niveles}")
+    if dimensiones_esperadas is None:
+        for i, (a, b) in enumerate(zip(o.indice, n.indice)):
+            if a[2] != b[2]:
+                raise Ktx2Error(f"el nivel {i} mide {b[2]} bytes y el original {a[2]}")
 
 
 
@@ -235,19 +241,33 @@ def crear_textura_vacia(ktx_exe, nombre_formato, formato_vk, ancho, alto, ruta_s
 
 
 def crear_reemplazo(ktx_exe, nombre_formato, ruta_png, ruta_original, ruta_salida, calidad="medium"):
-    """Crea 'ruta_salida' (.ktx2) a partir de un PNG con el formato/tamaño/niveles del original.
-    Devuelve (True, "") o (False, "motivo"). Nunca deja un archivo a medias en 'ruta_salida'."""
+    """Crea un KTX2 con el formato original y la resolución del PNG editado.
+
+    Conserva los niveles mip originales siempre que sean válidos para las nuevas dimensiones;
+    si la imagen se reduce y ya no admite tantos niveles, ajusta el recuento al máximo legal.
+    Devuelve (True, "") o (False, motivo) sin dejar archivos incompletos.
+    """
     try:
         o = leer_cabecera(ruta_original)
     except Ktx2Error as e:
         return False, f"no se pudo leer el original: {e}"
     if not o.es_simple:
         return False, ("solo se pueden reemplazar texturas 2D simples; esta tiene " + o.resumen())
+    try:
+        from PIL import Image
+        with Image.open(ruta_png) as imagen:
+            ancho, alto = imagen.size
+        if ancho < 1 or alto < 1 or ancho > 16384 or alto > 16384:
+            raise Ktx2Error("las dimensiones del PNG deben estar entre 1 y 16384 píxeles")
+        niveles_maximos = max(ancho, alto).bit_length()
+        niveles = min(o.n_niveles, niveles_maximos)
+    except Exception as e:
+        return False, f"no se pudo leer la resolución del PNG editado: {e}"
     tmp = str(ruta_salida) + ".tmp"
     try:
         if os.path.exists(tmp):
             os.unlink(tmp)
-        cmd = comando_ktx_create(ktx_exe, nombre_formato, ruta_png, tmp, o.n_niveles, calidad)
+        cmd = comando_ktx_create(ktx_exe, nombre_formato, ruta_png, tmp, niveles, calidad)
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, creationflags=_flags_subproceso())
         except OSError as e:
@@ -256,7 +276,7 @@ def crear_reemplazo(ktx_exe, nombre_formato, ruta_png, ruta_original, ruta_salid
             salida = (r.stderr or r.stdout or "").strip()
             return False, f"ktx create falló (código {r.returncode}): {salida[-400:]}"
         try:
-            validar_compatibilidad(ruta_original, tmp)
+            validar_compatibilidad(ruta_original, tmp, (ancho, alto), niveles)
         except Ktx2Error as e:
             return False, f"el resultado no es compatible con el original: {e}"
         os.replace(tmp, str(ruta_salida))
