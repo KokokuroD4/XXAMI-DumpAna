@@ -247,6 +247,8 @@
         "unknown_vulkan_format": "Formato Vulkan no catalogado",
         "dimension_layers": " · {count} capas",
         "dimension_faces": " · {count} caras",
-        "file_properties_error": "No se pudieron leer las propiedades:\n{error}"
+        "file_properties_error": "No se pudieron leer las propiedades:\n{error}",
+        "property_mip_levels": "Niveles mip",
+        "texture_mip_levels": "Niveles mip"
     }
 }
